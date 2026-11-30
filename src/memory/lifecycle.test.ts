@@ -757,6 +757,7 @@ describe("Milestone 4: bootstrap_context, passive capture queue & brain dream co
         BRAIN_REPO_ROOT: repoRoot,
         BRAIN_VAULT: vault,
         BRAIN_DAEMON_DB: join(root, "daemon.sqlite"),
+        BRAIN_REFLECT_CATCHUP: "0",
       };
 
       // 1. Claude SessionStart hook must emit bootstrap briefing containing our seeded preference

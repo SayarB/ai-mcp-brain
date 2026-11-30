@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import { configDir } from "./config.ts";
 import { assertNoSecrets } from "./memory/guard.ts";
 import {
@@ -133,6 +135,34 @@ function normalizeIndexKey(raw: string): string {
     .toLowerCase();
 }
 
+async function lookupProjectIndex(vaultPath: string, input: string): Promise<string | null> {
+  const indexAbs = resolve(vaultPath, "_meta", "projects-index.md");
+  if (!(await pathExists(indexAbs))) return null;
+  try {
+    const text = await readText(indexAbs);
+    const needle = normalizeIndexKey(input);
+    const needleBase = normalizeIndexKey(basename(input));
+    let inFence = false;
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (/^(`{3,}|~{3,})/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || !line || line.startsWith("#")) continue;
+      const m = line.match(/^(?:-\s+)?(.+?)\s*(?:→|->)\s*([A-Za-z0-9._-]+)\s*$/);
+      if (!m?.[1] || !m[2]) continue;
+      const lhs = normalizeIndexKey(m[1]);
+      if (lhs === needle || lhs === needleBase) {
+        return slugify(m[2]);
+      }
+    }
+  } catch {
+    /* ignore unreadable index */
+  }
+  return null;
+}
+
 /**
  * Parse `_meta/projects-index.md` lines of the form `<path-or-remote> → <slug>` (or `->`)
  * and resolve `input` to its canonical vault project slug. Falls back to `slugify(input)`.
@@ -143,33 +173,74 @@ export async function resolveProjectSlug(
 ): Promise<string> {
   const trimmed = input.trim();
   if (!trimmed) return "project";
-  const indexAbs = resolve(vaultPath, "_meta", "projects-index.md");
-  if (await pathExists(indexAbs)) {
+  return (await lookupProjectIndex(vaultPath, trimmed)) ?? slugify(trimmed);
+}
+
+const execFileAsync = promisify(execFile);
+
+export type GitRepoIdentity = {
+  /** Main checkout folder, shared by every linked worktree of the repo. */
+  rootPath: string;
+  /** Folder name of the main checkout. */
+  name: string;
+  /** `origin` remote URL when configured. */
+  remote: string | null;
+};
+
+/**
+ * Identify the repo behind `cwd`. A linked worktree reports its main checkout (via the shared
+ * git common dir), so every worktree of one repo maps to the same identity. Never throws.
+ */
+export async function readGitRepoIdentity(cwd: string): Promise<GitRepoIdentity | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-parse", "--git-common-dir"], {
+      cwd,
+      timeout: 5_000,
+    });
+    const rel = stdout.trim();
+    if (!rel) return null;
+    const commonDir = resolve(cwd, rel);
+    const rootPath =
+      basename(commonDir) === ".git" ? dirname(commonDir) : commonDir.replace(/\.git$/i, "");
+    const name = basename(rootPath);
+    if (!name) return null;
+    let remote: string | null = null;
     try {
-      const text = await readText(indexAbs);
-      const needle = normalizeIndexKey(trimmed);
-      const needleBase = normalizeIndexKey(basename(trimmed));
-      let inFence = false;
-      for (const rawLine of text.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (/^(`{3,}|~{3,})/.test(line)) {
-          inFence = !inFence;
-          continue;
-        }
-        if (inFence || !line || line.startsWith("#")) continue;
-        const m = line.match(/^(?:-\s+)?(.+?)\s*(?:→|->)\s*([A-Za-z0-9._-]+)\s*$/);
-        if (!m?.[1] || !m[2]) continue;
-        const lhs = normalizeIndexKey(m[1]);
-        const rhs = slugify(m[2]);
-        if (lhs === needle || lhs === needleBase) {
-          return rhs;
-        }
-      }
+      const out = await execFileAsync("git", ["config", "--get", "remote.origin.url"], {
+        cwd,
+        timeout: 5_000,
+      });
+      remote = out.stdout.trim() || null;
     } catch {
-      /* ignore unreadable index */
+      /* no origin remote */
     }
+    return { rootPath, name, remote };
+  } catch {
+    return null;
   }
-  return slugify(trimmed);
+}
+
+/**
+ * Resolve a working directory to its vault project slug: the projects index first (by cwd,
+ * repo root, or origin remote), else the repo folder name. Linked worktrees share one slug.
+ */
+export async function resolveProjectSlugForCwd(
+  vaultPath: string,
+  cwd: string,
+): Promise<string> {
+  const trimmed = cwd.trim();
+  if (!trimmed) return "project";
+  const direct = await lookupProjectIndex(vaultPath, trimmed);
+  if (direct) return direct;
+
+  const repo = await readGitRepoIdentity(trimmed);
+  if (!repo) return slugify(basename(trimmed));
+  for (const key of [repo.rootPath, repo.remote]) {
+    if (!key) continue;
+    const hit = await lookupProjectIndex(vaultPath, key);
+    if (hit) return hit;
+  }
+  return slugify(repo.name);
 }
 
 export function assertInsideVault(vaultPath: string, targetAbs: string): void {

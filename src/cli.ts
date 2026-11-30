@@ -25,6 +25,22 @@ import {
   type MemoryCategory,
 } from "./memory/index.ts";
 import {
+  claudeSummarizer,
+  loadReflectState,
+  recordSession,
+  runReflect,
+  saveReflectState,
+  SHADOW_NIGHTS_REQUIRED,
+  evaluateDue,
+} from "./memory/reflect.ts";
+import {
+  formatReflectStatus,
+  installLaunchd,
+  maybeStartCatchup,
+  uninstallLaunchd,
+} from "./memory/reflect-schedule.ts";
+import { resolveProjectSlugForCwd } from "./vault.ts";
+import {
   formatInjectReport,
   injectHarnesses,
   type InjectTarget,
@@ -51,6 +67,7 @@ type Command =
   | "capture"
   | "pending"
   | "dream"
+  | "reflect"
   | "reindex"
   | "search"
   | "memory"
@@ -89,8 +106,13 @@ Advanced:
                           Manage atomic ID-tracked memories in Markdown
   bootstrap [--project <slug>] [--cwd <dir>] [--task <text>] [--max-chars N]
                           Print a token-budgeted session-start context briefing
-  capture [--project <slug>] [--cwd <dir>] [--app <name>] [--session <id>] [--text <text>] [--stdin]
+  capture [--project <slug>] [--cwd <dir>] [--app <name>] [--session <id>] [--transcript-path <file>] [--text <text>] [--stdin]
                           Passively extract & stage candidate memories into Pending Queue
+                          (--transcript-path also logs the session for the nightly reflection)
+  reflect <run|status|catchup|due|install-launchd|uninstall-launchd|auto-approve> [options]
+                          Nightly session reflection: read logged transcripts, stage durable
+                          memories, optionally auto-approve safe ones, run dream.
+                          run [--dry-run] [--reason <r>] · auto-approve <on|off> [--force]
   pending <list|approve|dismiss> [id]
                           Review, approve (promote), or dismiss pending captured memories
   dream [--project <slug>] [--apply] [--prune-days 90] [--no-embed]
@@ -145,7 +167,8 @@ function parseArgs(argv: string[]): {
       arg === "--apply" ||
       arg === "--stdin" ||
       arg === "--no-global" ||
-      arg === "--fail-open"
+      arg === "--fail-open" ||
+      arg === "--dry-run"
     ) {
       flags[arg.slice(2)] = "true";
       continue;
@@ -730,7 +753,8 @@ async function cmdBootstrap(
   const config = await loadConfig();
   const vault = resolveVaultPath(config.vault_path, pathOverride);
   // Pass full cwd so _meta/projects-index.md path overrides match identically to `brain capture`
-  const project = flags.project || flags.cwd || undefined;
+  const project =
+    flags.project || (flags.cwd ? await resolveProjectSlugForCwd(vault, flags.cwd) : undefined);
   const task = flags.task || positionals.join(" ").trim() || undefined;
   const maxChars = flags["max-chars"] ? Number(flags["max-chars"]) : undefined;
   const embedder = flags["no-embed"] === "true" ? null : undefined;
@@ -760,6 +784,17 @@ async function cmdCapture(
     await loadEnvFile(join(configDir(), ".env"));
     const config = await loadConfig();
     const vault = resolveVaultPath(config.vault_path, pathOverride);
+    const transcriptPath = flags["transcript-path"]?.trim();
+    if (transcriptPath && flags.session && flags.cwd) {
+      // Log first and cheaply: the nightly reflection reads the transcript later.
+      await recordSession(vault, {
+        session: flags.session,
+        cwd: flags.cwd,
+        transcriptPath,
+        app: flags.app ?? "hook",
+        endedAt: new Date().toISOString(),
+      }).catch(() => undefined);
+    }
     const stdinText = flags.stdin === "true" ? await readStdinText() : "";
     const summary = [flags.text, positionals.join(" ").trim(), stdinText]
       .filter(Boolean)
@@ -783,6 +818,89 @@ async function cmdCapture(
     // Fail open when called from hooks (--fail-open or default hook app)
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = flags["fail-open"] === "true" || flags.app === "hook" ? 0 : 1;
+  }
+}
+
+async function cmdReflect(
+  positionals: string[],
+  pathOverride: string | undefined,
+  flags: Record<string, string>,
+): Promise<void> {
+  await loadEnvFile(join(configDir(), ".env"));
+  const config = await loadConfig();
+  const vault = resolveVaultPath(config.vault_path, pathOverride);
+  const sub = positionals[0] ?? "status";
+
+  switch (sub) {
+    case "catchup": {
+      // Silent by design: the SessionStart hook injects stdout into the session.
+      await maybeStartCatchup(vault).catch(() => undefined);
+      return;
+    }
+    case "due": {
+      const decision = evaluateDue(await loadReflectState(vault), new Date());
+      console.log(`${decision.due ? "due" : "not due"}: ${decision.reason}`);
+      process.exitCode = decision.due ? 0 : 1;
+      return;
+    }
+    case "install-launchd": {
+      const out = await installLaunchd(vault);
+      console.log(`Installed launchd job ${out.plistPath}\nclaude binary: ${out.claudeBin}\nRuns daily at 19:00 local time.`);
+      return;
+    }
+    case "uninstall-launchd": {
+      const removed = await uninstallLaunchd();
+      console.log(removed ? "Removed the launchd job." : "No launchd job was installed.");
+      return;
+    }
+    case "auto-approve": {
+      const mode = positionals[1];
+      if (mode !== "on" && mode !== "off") {
+        console.error("Usage: brain reflect auto-approve <on|off> [--force]");
+        process.exitCode = 1;
+        return;
+      }
+      const state = await loadReflectState(vault);
+      if (mode === "on" && state.shadowNights < SHADOW_NIGHTS_REQUIRED && flags.force !== "true") {
+        console.error(
+          `Only ${state.shadowNights}/${SHADOW_NIGHTS_REQUIRED} shadow nights have run. Read the digests first, or pass --force.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      state.autoApprove = mode === "on";
+      await saveReflectState(vault, state);
+      console.log(`Auto-approve is now ${mode}.`);
+      return;
+    }
+    case "status":
+    case "run": {
+      const store = await DaemonStateStore.open(vault);
+      try {
+        if (sub === "status") {
+          console.log(await formatReflectStatus(vault, store));
+          return;
+        }
+        const result = await runReflect(vault, store, {
+          summarize: claudeSummarizer(),
+          reason: flags.reason ?? "manual",
+          dryRun: flags["dry-run"] === "true",
+        });
+        if (!result.ran) {
+          console.log(`Skipped: ${result.skippedBecause}`);
+          return;
+        }
+        console.log(result.digest);
+        if (result.digestPath) console.log(`\nDigest saved to ${result.digestPath}`);
+        process.exitCode = result.ok ? 0 : 1;
+      } finally {
+        store.close();
+      }
+      return;
+    }
+    default:
+      console.error("Usage: brain reflect <run|status|catchup|due|install-launchd|uninstall-launchd|auto-approve>");
+      process.exitCode = 1;
   }
 }
 
@@ -915,6 +1033,9 @@ async function main(): Promise<void> {
       break;
     case "pending":
       await cmdPending(positionals, path, flags);
+      break;
+    case "reflect":
+      await cmdReflect(positionals, path, flags);
       break;
     case "dream":
       await cmdDream(path, flags);

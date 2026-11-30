@@ -52,7 +52,7 @@ Then: open vault in Obsidian → restart editors → MCP `vault_info` → `reada
 | `npm run mcp` / `bun run mcp` | MCP server (stdio) |
 | `npm run daemon` / `bun run daemon` | Shared Streamable HTTP MCP daemon (`127.0.0.1:4190/mcp?app=<harness>`) + local control UI (`http://127.0.0.1:4190/`) |
 | `npm run setup` / `bun run setup` | Optional one-shot install |
-| `npm run brain -- …` | CLI (`init`, `inject`, `daemon`, `acl`, `bootstrap`, `capture`, `pending`, `dream`, `reindex`, `search`, `memory`) |
+| `npm run brain -- …` | CLI (`init`, `inject`, `daemon`, `acl`, `bootstrap`, `capture`, `pending`, `reflect`, `dream`, `reindex`, `search`, `memory`) |
 
 To connect harnesses to the shared HTTP daemon instead of per-client stdio processes, start `npm run daemon` (or `bun run daemon`) and run `npm run brain -- inject --transport http` (wires Cursor & Codex HTTP configs; for Claude Code run `claude mcp add --transport http ai-mcp-brain "http://127.0.0.1:4190/mcp?app=claude"`; Zed stays on stdio). Manage per-harness pause toggles, read-only/project scopes, live access logs, and hybrid search score debugging at `http://127.0.0.1:4190/` or via `brain acl <list|set|pause|resume|reset>`.
 
