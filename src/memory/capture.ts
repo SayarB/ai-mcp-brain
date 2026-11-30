@@ -6,14 +6,13 @@
  * Every candidate is secret-scanned and deduplicated ONLY within its own `(scope, project)`
  * bucket (and readable ACL scope) BEFORE staging into `pending_memories`.
  */
-import { basename } from "node:path";
 import {
   PendingStateConflictError,
   type DaemonStateStore,
   type PendingMemoryRecord,
 } from "../daemon/state.ts";
 import { tokenizeForFts, type Embedder } from "../index/index.ts";
-import { resolveProjectSlug } from "../vault.ts";
+import { resolveProjectSlug, resolveProjectSlugForCwd } from "../vault.ts";
 import {
   harvestDayCommits,
   readGitUserEmail,
@@ -132,7 +131,7 @@ function normalizeForDedup(text: string): string {
     .trim();
 }
 
-function jaccard(a: string, b: string): number {
+export function jaccard(a: string, b: string): number {
   const sa = new Set(tokenizeForFts(a));
   const sb = new Set(tokenizeForFts(b));
   if (!sa.size || !sb.size) return 0;
@@ -142,7 +141,7 @@ function jaccard(a: string, b: string): number {
   return union > 0 ? inter / union : 0;
 }
 
-function isNearDuplicateText(a: string, b: string): boolean {
+export function isNearDuplicateText(a: string, b: string): boolean {
   const na = normalizeForDedup(a);
   const nb = normalizeForDedup(b);
   if (!na || !nb) return false;
@@ -300,6 +299,83 @@ function scopeKey(scope: MemoryScope, project: string | null): string {
 }
 
 /**
+ * Stage already-extracted candidates into `pending_memories`, skipping near-duplicates of
+ * existing pending or active memories in the same `(scope, project)` bucket.
+ */
+export async function stageCandidates(
+  vaultPath: string,
+  stateStore: DaemonStateStore,
+  candidates: ExtractedCandidate[],
+  opts: {
+    app?: string;
+    session?: string;
+    allowCandidate?: SessionIngestInput["allowCandidate"];
+    canReadScope?: SessionIngestInput["canReadScope"];
+    skippedSecrets?: number;
+  } = {},
+): Promise<SessionIngestResult> {
+  // Group existing pending + active vault memories strictly by (scope, project) bucket so dedup
+  // never crosses project boundaries or leaks existence of memories from another project!
+  const existingPending = stateStore.listPendingMemories({ status: "pending", limit: 200 });
+  const existingActive = await listMemories(vaultPath, { status: "active", limit: 400 });
+  const buckets = new Map<string, string[]>();
+  const addToBucket = (scope: MemoryScope, project: string | null, text: string) => {
+    const key = scopeKey(scope, project);
+    const list = buckets.get(key) ?? [];
+    list.push(text);
+    buckets.set(key, list);
+  };
+  for (const p of existingPending) {
+    addToBucket(p.scope, p.project, `${p.title} ${p.content}`);
+  }
+  for (const m of existingActive) {
+    addToBucket(m.scope, m.project, `${m.title} ${m.content}`);
+  }
+
+  const staged: PendingMemoryRecord[] = [];
+  let skippedDuplicates = 0;
+  let skippedByPolicy = 0;
+
+  for (const cand of candidates) {
+    if (opts.allowCandidate && !opts.allowCandidate(cand)) {
+      skippedByPolicy++;
+      continue;
+    }
+    const candText = `${cand.title} ${cand.content}`;
+    const mayCheckDedup = !opts.canReadScope || opts.canReadScope(cand.scope, cand.project);
+    const key = scopeKey(cand.scope, cand.project);
+    const bucket = mayCheckDedup ? (buckets.get(key) ?? []) : [];
+
+    if (mayCheckDedup && bucket.some((ex) => isNearDuplicateText(ex, candText))) {
+      skippedDuplicates++;
+      continue;
+    }
+    const rec = stateStore.stagePendingMemory({
+      title: cand.title,
+      content: cand.content,
+      scope: cand.scope,
+      project: cand.project,
+      category: cand.category,
+      app: opts.app ?? "hook",
+      tags: cand.tags,
+      sourceSession: opts.session ?? null,
+      reason: cand.reason,
+      confidence: cand.confidence,
+    });
+    staged.push(rec);
+    addToBucket(cand.scope, cand.project, candText);
+  }
+
+  return {
+    staged,
+    skippedDuplicates,
+    skippedSecrets: opts.skippedSecrets ?? 0,
+    skippedByPolicy,
+    totalExtracted: candidates.length,
+  };
+}
+
+/**
  * Extract candidates from session input (+ optional today's local-time own git commits in `cwd`),
  * deduplicate ONLY within the candidate's own `(scope, project)` bucket (and readable ACL scope),
  * and stage into `pending_memories`.
@@ -313,10 +389,7 @@ export async function ingestSessionToPending(
   if (input.project?.trim()) {
     resolvedProject = await resolveProjectSlug(vaultPath, input.project.trim());
   } else if (input.cwd?.trim()) {
-    const inferredName = basename(input.cwd.trim());
-    if (inferredName) {
-      resolvedProject = await resolveProjectSlug(vaultPath, input.cwd.trim());
-    }
+    resolvedProject = await resolveProjectSlugForCwd(vaultPath, input.cwd.trim());
   }
 
   const commits: string[] = [...(input.commits ?? [])];
@@ -351,65 +424,13 @@ export async function ingestSessionToPending(
     };
   }
 
-  // Group existing pending + active vault memories strictly by (scope, project) bucket so dedup
-  // never crosses project boundaries or leaks existence of memories from another project!
-  const existingPending = stateStore.listPendingMemories({ status: "pending", limit: 200 });
-  const existingActive = await listMemories(vaultPath, { status: "active", limit: 400 });
-  const buckets = new Map<string, string[]>();
-  const addToBucket = (scope: MemoryScope, project: string | null, text: string) => {
-    const key = scopeKey(scope, project);
-    const list = buckets.get(key) ?? [];
-    list.push(text);
-    buckets.set(key, list);
-  };
-  for (const p of existingPending) {
-    addToBucket(p.scope, p.project, `${p.title} ${p.content}`);
-  }
-  for (const m of existingActive) {
-    addToBucket(m.scope, m.project, `${m.title} ${m.content}`);
-  }
-
-  const staged: PendingMemoryRecord[] = [];
-  let skippedDuplicates = 0;
-  let skippedByPolicy = 0;
-
-  for (const cand of candidates) {
-    if (input.allowCandidate && !input.allowCandidate(cand)) {
-      skippedByPolicy++;
-      continue;
-    }
-    const candText = `${cand.title} ${cand.content}`;
-    const mayCheckDedup = !input.canReadScope || input.canReadScope(cand.scope, cand.project);
-    const key = scopeKey(cand.scope, cand.project);
-    const bucket = mayCheckDedup ? (buckets.get(key) ?? []) : [];
-
-    if (mayCheckDedup && bucket.some((ex) => isNearDuplicateText(ex, candText))) {
-      skippedDuplicates++;
-      continue;
-    }
-    const rec = stateStore.stagePendingMemory({
-      title: cand.title,
-      content: cand.content,
-      scope: cand.scope,
-      project: cand.project,
-      category: cand.category,
-      app: input.app ?? "hook",
-      tags: cand.tags,
-      sourceSession: input.session ?? null,
-      reason: cand.reason,
-      confidence: cand.confidence,
-    });
-    staged.push(rec);
-    addToBucket(cand.scope, cand.project, candText);
-  }
-
-  return {
-    staged,
-    skippedDuplicates,
+  return stageCandidates(vaultPath, stateStore, candidates, {
+    app: input.app,
+    session: input.session,
+    allowCandidate: input.allowCandidate,
+    canReadScope: input.canReadScope,
     skippedSecrets,
-    skippedByPolicy,
-    totalExtracted: candidates.length,
-  };
+  });
 }
 
 export type ApprovePendingOverrides = {

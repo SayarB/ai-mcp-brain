@@ -22,6 +22,7 @@ You browse and edit the vault in Obsidian. Agents read and write through MCP und
 |---------|----------------|
 | [Vault & memory](features/vault-and-memory.md) | Search, read, remember; project packs keyed to git repos |
 | [Guidance system](features/guidance.md) | Instructions, soft suggestions, workflows, action registry |
+| [Session reflection](features/session-reflection.md) | Nightly pass that turns ended sessions into pending memories; optional auto-approve; catch-up on next open |
 | [Tool radar](features/tool-radar.md) | Catalog tools/SaaS and a newest-first recent log |
 | [Orchesto & personas](features/orchesto.md) | Multi-phase feature delivery; brainstormer; standalone auditor |
 
