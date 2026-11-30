@@ -11,7 +11,6 @@ Everything it does is written to a local state directory, so you can always chec
 ```
 session ends ──► SessionEnd hook ──► brain capture --transcript-path …
                                       │  logs {session, cwd, transcript path} to sessions.jsonl
-                                      │  stages today's commit subjects (as before)
                                       ▼
 19:00 local ──► launchd job ─────► brain reflect run
 (or next session start if missed)     │  reads each new transcript (conversation text only)
@@ -41,7 +40,7 @@ Auto-approve is **off** until you turn it on, and it can only be turned on after
 
 An item is approved automatically only if all of these hold:
 
-1. It came from a reflected transcript. Commit subjects never auto-approve.
+1. It came from a reflected transcript. Commit subjects are no longer staged automatically, and any passed in by hand never auto-approve.
 2. Confidence is at least 0.85, with a stated reason it will matter later.
 3. The model did not flag it as derivable from the repo, docs or git history (those are dropped before review).
 4. Scope is `project`. Global items always wait for you.
@@ -90,5 +89,5 @@ The hook template is `templates/hooks/claude/brain-hook.sh` (see its header for 
 ## Limits
 
 - The launchd job is macOS only. On other systems the next-open catch-up still works, or schedule `brain reflect run` yourself.
-- Only Claude Code transcripts are read today. Other harnesses still log commit subjects.
+- Only Claude Code transcripts are read today. Other harnesses are not read yet.
 - Candidate quality depends on the model and on the transcript. Treat the shadow week as the check on that.

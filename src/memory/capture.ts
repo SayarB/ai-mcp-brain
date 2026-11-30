@@ -13,11 +13,6 @@ import {
 } from "../daemon/state.ts";
 import { tokenizeForFts, type Embedder } from "../index/index.ts";
 import { resolveProjectSlug, resolveProjectSlugForCwd } from "../vault.ts";
-import {
-  harvestDayCommits,
-  readGitUserEmail,
-  type HarvestedCommit,
-} from "../work/git.ts";
 import { addMemorySmart, type AddMemorySmartResult } from "./extract.ts";
 import { scanForSecrets } from "./guard.ts";
 import {
@@ -46,7 +41,7 @@ export type SessionIngestInput = {
   diff?: string;
   /** Explicit commit subjects/messages to inspect. */
   commits?: string[];
-  /** Optional working directory; if given, harvests today's own git commits & infers project slug. */
+  /** Optional working directory, used to infer the project slug. */
   cwd?: string;
   /** Optional git repo slug/path/remote override. */
   project?: string;
@@ -113,14 +108,6 @@ const SIGNAL_RULES: {
 
 const NOISY_COMMIT_RE =
   /^(?:wip\b|merge\b|revert\b|bump\b|chore\(deps\)|fixup!|squash!|style:|fmt\b|format\b|typo\b|lint\b)/i;
-
-function localDateIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function normalizeForDedup(text: string): string {
   return text
@@ -376,7 +363,7 @@ export async function stageCandidates(
 }
 
 /**
- * Extract candidates from session input (+ optional today's local-time own git commits in `cwd`),
+ * Extract candidates from session input,
  * deduplicate ONLY within the candidate's own `(scope, project)` bucket (and readable ACL scope),
  * and stage into `pending_memories`.
  */
@@ -392,19 +379,9 @@ export async function ingestSessionToPending(
     resolvedProject = await resolveProjectSlugForCwd(vaultPath, input.cwd.trim());
   }
 
+  // Commit subjects are staged only when the caller passes them. They are no longer harvested
+  // from `cwd`: git history already holds them, and they only added review work.
   const commits: string[] = [...(input.commits ?? [])];
-  if (input.cwd?.trim()) {
-    const todayLocal = localDateIso();
-    const authorEmail = await readGitUserEmail(input.cwd.trim());
-    const harvested: HarvestedCommit[] = await harvestDayCommits(
-      input.cwd.trim(),
-      todayLocal,
-      authorEmail ? { authorEmail } : undefined,
-    );
-    for (const c of harvested) {
-      if (c.subject) commits.push(c.subject);
-    }
-  }
 
   const { candidates, skippedSecrets } = extractSessionCandidates({
     summary: input.summary,

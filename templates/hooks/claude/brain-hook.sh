@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Optional Claude Code SessionStart / SessionEnd hook for Hem Vault (ai-mcp-brain).
-# Fail-open: never blocks a session. SessionEnd captures today's own git commit subjects in the
-# repo and logs the session (id, cwd, transcript path) for the nightly reflection; SessionStart
-# prints the context briefing and, if the 19:00 reflection was missed, starts it in the background.
-# Pass prose via `brain capture --text ...` or POST /api/ingest-session.
+# Fail-open: never blocks a session. SessionEnd logs the session (id, cwd, transcript path) for
+# the nightly reflection; SessionStart prints the context briefing and, if the 19:00 reflection
+# was missed, starts it in the background. Pass prose via `brain capture --text ...` or
+# POST /api/ingest-session.
 # Env: BRAIN_PASSIVE_CAPTURE=0 disables session-end capture; BRAIN_REFLECT_CATCHUP=0 disables the
 # catch-up; BRAIN_REFLECT_CHILD=1 (set by the reflection job itself) makes every hook a no-op.
 #
