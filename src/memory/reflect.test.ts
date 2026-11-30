@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { DaemonStateStore } from "../daemon/index.ts";
 import { moduleDir } from "../runtime.ts";
 import { resolveProjectSlugForCwd } from "../vault.ts";
-import { listMemories } from "./index.ts";
+import { ingestSessionToPending, listMemories } from "./index.ts";
 import {
   buildReflectPrompt,
   evaluateDue,
@@ -443,6 +443,37 @@ describe("project name from a working directory", () => {
       await mkdir(plain, { recursive: true });
       assert.equal(await resolveProjectSlugForCwd(vault, plain), "plain-folder");
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("commit subjects", () => {
+  it("are not harvested from the working directory, but explicit ones still stage", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "ai-mcp-brain-commits-")));
+    const store = await DaemonStateStore.open(join(root, "vault"), { dbPath: join(root, "daemon.sqlite") });
+    try {
+      const repo = join(root, "billing-app");
+      await mkdir(repo, { recursive: true });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+          cwd: repo,
+          stdio: "ignore",
+        });
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "feat: add billing webhook retry handling");
+
+      const fromCwd = await ingestSessionToPending(join(root, "vault"), store, { cwd: repo, app: "claude" });
+      assert.equal(fromCwd.totalExtracted, 0);
+      assert.equal(fromCwd.staged.length, 0);
+
+      const explicit = await ingestSessionToPending(join(root, "vault"), store, {
+        project: "billing-app",
+        commits: ["feat: add billing webhook retry handling"],
+      });
+      assert.equal(explicit.staged.length, 1);
+    } finally {
+      store.close();
       await rm(root, { recursive: true, force: true });
     }
   });

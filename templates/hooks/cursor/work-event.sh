@@ -45,8 +45,4 @@ run_with_timeout() {
 cd "$repo_root" || exit 0
 run_with_timeout 6 "${cli_cmd[@]}" work-event --kind "$kind" ${session:+--session "$session"} >/dev/null 2>&1 || true
 
-# On session-end, passively capture today's own git commit subjects in the background (fail-open)
-if [[ "$kind" == "session-end" && "${BRAIN_PASSIVE_CAPTURE:-1}" != "0" ]]; then
-  (run_with_timeout 10 "${cli_cmd[@]}" capture --fail-open --app cursor ${session:+--session "$session"} ${cwd:+--cwd "$cwd"} >/dev/null 2>&1 || true) &
-fi
 exit 0
