@@ -45,8 +45,8 @@ In chat: **sync orchesto** / **update orchesto personas** / **setup orchesto** �
 
 1. Ask for the feature (skill may match without saying “run orchesto”)  
 2. Answer the PRD gate: *Does this feature need a PRD / CPO pass?*  
-3. If yes: review `prd.md` + CPO approval packet; approve or reject for revise  
-4. Architect: small ask → root `plan.md` + `validations.md` (includes `## Smallest solution`). Large ask may **suggest capability phases**; if you agree, every phase folder is written in one sitting (`phases.md` + `<NN>-<slug>/plan.md` + `validations.md`)  
+3. If yes: review `prd.md` and the CPO's short summary; approve or reject for revise  
+4. Architect: small ask → root `plan.md` + `validations.md`. Large ask may **suggest capability phases**; if you agree, every phase folder is written in one sitting (`phases.md` + `<NN>-<slug>/plan.md` + `validations.md`)  
 5. Approve the **current** plan/validations (phase 1 first when phased). That approval is the go to build **that** phase (or the unphased feature)  
 6. Implementor → reviewer against that contract (reviewer also checks extras vs the plan); up to **3** fix rounds **per phase** if `changes_required`  
 7. On review `pass` with later phases remaining: **stop**. Approve the next phase’s plan when you want it built. Do not expect auto-start  
@@ -56,10 +56,10 @@ In chat: **sync orchesto** / **update orchesto personas** / **setup orchesto** �
 
 1. Say **brainstorm** / seat **brainstormer** / talk through an idea  
 2. It assumes sensible defaults for **soft** calls (labeled, with why) instead of grilling you. **Critical** decisions (how the product works, stack / infra, architecture / data, anything that changes effort a lot or is hard to undo) are never assumed: it asks you with its recommendation, so you can say yes or suggest something else. It won't proceed until every critical decision is confirmed, and CPO / architect follow the same rule.  
-   Before moving on, it checks for open questions and unconfirmed proposals. If any are left, it lists them and asks whether to start a question round. You can also defer items (*the architect can decide*, *I'll decide later*); deferred items are handed off with their owner. Without your explicit deferral, nothing open goes to the architect. On a **large app** it maps parts and goes deep on the ones you pick.  
-3. Say **ask me clarifying questions** (or *probe this*, *what's still open?*) for a **question round**: it lists every open question first, then asks **one at a time**. Discuss any question as long as you need; once it's locked, it moves to the next. Say *skip*, *assume it*, *jump to Qn*, or *stop* anytime.  
-4. Then **ideate**: discussion with new ideas, products, and methods (on ask and unprompted) **per part** as well as whole.  
-5. On proceed-yes: `.plans/<slug>/brainstorm.md`, then Orchesto (PRD ask if unanswered)  
+   Before moving on, it checks for open questions and unconfirmed proposals. If any are left, it lists them, and you either answer each one or say who decides it later (you or the architect). On a **large app** it maps parts and goes deep on the ones you pick.  
+3. Say **ask me clarifying questions** (or *probe this*, *what's still open?*) and it lists every open question first, then goes through them **one at a time**, with its recommendation. Each is settled before the next.  
+4. It brings ideas you haven't thought of, and says so once if you're heading the wrong way.  
+5. `.plans/<slug>/brainstorm.md` stays current as you talk. On proceed-yes: Orchesto (PRD ask if unanswered)  
 6. On abort: stay in seat; no CPO/architect  
 
 Brainstormer is never auto-offered.

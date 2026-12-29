@@ -18,7 +18,7 @@ On a **large** ask, the architect may split work into stacked **capability phase
 
 | Seat | Role | In Orchesto? |
 |------|------|--------------|
-| **Brainstormer** | Grill + ideate; on a large app, map parts and drill each until nooks are handled; handoff brief on proceed | Optional pre-step (user-invoked only) |
+| **Brainstormer** | Talk an idea through: assumes small things, asks about critical decisions, brings ideas; on a large app, maps parts and goes deep on the ones you pick | Optional pre-step (user-invoked only) |
 | **CPO** | PRD / product requirements | Optional (user yes at PRD gate) |
 | **Architect** | `plan.md` + `validations.md` (optional `phases.md` + per-phase folders) | Required |
 | **Implementor** | Build against the **current** plan contract | Required |
@@ -56,7 +56,7 @@ Personas ship in the skill pack (`references/persona-*.md`). Hem vault copies ar
 
 | File | Author | When |
 |------|--------|------|
-| `brainstorm.md` | brainstormer | Handoff only |
+| `brainstorm.md` | brainstormer | If you brainstorm; kept current as you talk |
 | `prd.md` | CPO | If opted in |
 | `plan.md` + `validations.md` | architect | Unphased (no `phases.md`) |
 | `review-report.md` | reviewer | Unphased (each round) |
@@ -64,7 +64,7 @@ Personas ship in the skill pack (`references/persona-*.md`). Hem vault copies ar
 | `<NN>-<phase-slug>/plan.md` + `validations.md` | architect | Phased (all written in one sitting) |
 | `<NN>-<phase-slug>/review-report.md` | reviewer | Phased (each round of that phase) |
 
-A phase is a **nameable capability**, not a stack layer. Schema-only is a phase only when that *is* the work. Phased features have **no** root `plan.md` as the implementor contract.
+A phase is **useful on its own**, not a stack layer. Phased features have **no** root `plan.md` as the implementor contract.
 
 Auditor writes `.audits/<scope-slug>/report.md` separately.
 
@@ -75,7 +75,7 @@ Auditor writes `.audits/<scope-slug>/report.md` separately.
 - Optional capability phasing on large asks (all phase plans in one architect sitting)  
 - Per-phase implementation and review; 3-round fix cap **per phase**  
 - Validation-driven review with `pass` / `changes_required`  
-- Architect records `## Smallest solution`; reviewer fails extras not in the plan  
+- Architect picks the smallest solution that works; reviewer blocks anything the plan didn't ask for  
 - Per-repo persona overlays without changing the skill DAG  
 - Standalone auditor; standalone `resolve_action` still works without Orchesto  
 
