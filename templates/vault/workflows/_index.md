@@ -8,13 +8,13 @@
 | persona-architect | `workflows/global/persona-architect.md` | Orchesto seat: plan + validations (optional capability phases) |
 | persona-implementor | `workflows/global/persona-implementor.md` | Orchesto seat: build against current plan contract |
 | persona-reviewer | `workflows/global/persona-reviewer.md` | Orchesto seat: review against current validations |
-| persona-brainstormer | `workflows/global/persona-brainstormer.md` | Standalone: grill + ideate, including deep per-part coverage on large apps |
+| persona-brainstormer | `workflows/global/persona-brainstormer.md` | Standalone: talk an idea through; asks only about critical decisions, brings ideas |
 | persona-auditor | `workflows/global/persona-auditor.md` | Standalone: holistic repo/area audit (not Orchesto) |
 
 Project overrides: `projects/<slug>/workflows/<id>.md`
 
 Day-to-day pipeline: Orchesto skill pack at `skills/orchesto/` — global `~/.cursor/skills/orchesto/`, `orchesto-update/`, `orchesto-remove/` (and `~/.agents/skills/`, `~/.claude/skills/`). Vault global personas are safe-synced by inject; project overlays win. Orchesto **always asks** whether a PRD/CPO pass is needed before architect.
 
-Optional pre-step: seat **brainstormer** on demand (`read_note` `persona-brainstormer`) — grill + ideate (per-part depth on large apps), then proceed into normal Orchesto.
+Optional pre-step: seat **brainstormer** on demand (`read_note` `persona-brainstormer`) — talk the idea through, then proceed into normal Orchesto.
 
 Standalone: seat **auditor** on demand (`read_note` `persona-auditor`) — writes `.audits/<scope-slug>/report.md`.
